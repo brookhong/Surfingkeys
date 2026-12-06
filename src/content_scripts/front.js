@@ -101,6 +101,26 @@ function createFront(insert, normal, hints, visual, browser) {
         }
     }
 
+    /*
+     * Copy runtime.conf keys from this frame into the frontend's.
+     *
+     * The frontend gets the user's snippet settings but never loads the full
+     * settings, so a value the background puts there (useNeovim, set when the
+     * Neovim host is connected) exists only on this side. Copy it from here
+     * rather than asking the background again, so the frontend always picks the
+     * editor this page picks.
+     */
+    self.syncConfToUI = function(keys) {
+        const conf = {};
+        for (const k of keys) {
+            conf[k] = runtime.conf[k];
+        }
+        applyUICommand({
+            action: 'applyUserSettings',
+            userSettings: conf
+        });
+    };
+
     var _listSuggestions = {};
     self.addSearchAlias = function (alias, prompt, url, suggestionURL, listSuggestion, options) {
         if (suggestionURL && listSuggestion) {
