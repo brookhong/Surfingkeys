@@ -160,6 +160,7 @@ function _initModules() {
     RUNTIME('getSettings', null, function(response) {
         var rs = response.settings;
         applySettings(api, normal, rs);
+        front.syncConfToUI(['useNeovim']);
         const disabledSearchAliases = rs.disabledSearchAliases;
         const getUsage = front.getUsage;
         const frontCommand = front.command;

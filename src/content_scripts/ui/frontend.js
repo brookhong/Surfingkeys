@@ -578,6 +578,16 @@ const Front = (function() {
         if (message.onEditorSaved) {
             self.onEditorSaved = message.onEditorSaved;
         }
+        // useNeovim must be honored here, not only by the content script's
+        // Front.showEditor: an editor opened from inside the frontend (the
+        // omnibar's <Ctrl-i>) never passes through that, and would get the Ace
+        // editor whatever the user set. Such a caller has no page element to
+        // name the buffer after, so it gets a generic one. This frame never
+        // loads the full settings, so useNeovim arrives from the content script
+        // (Front.syncConfToUI).
+        if (!message.file_name && runtime.conf.useNeovim) {
+            message.file_name = `frontend/${message.type || "textarea"}`;
+        }
         if (message.file_name) {
             showElement(_nvim, () => {
                 renderNvim(message);
