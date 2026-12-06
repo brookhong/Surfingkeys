@@ -7,10 +7,11 @@ const SK_EVENT_PREFIX = "surfingkeys:";
  * handed out with defaultSettingsLoaded. The name therefore carries a scope drawn
  * at random per document, which page script has no way to learn.
  *
- * The DOM-event channels only. Page script can still drive the frontend iframe (the
- * omnibar, the editor) by window message: the relay in uiframe.js has to accept
- * messages from child frames, and a frame's content script and its page script are
- * the same window, so no check on origin or source can tell them apart.
+ * The DOM-event channels only. The frontend iframe (the omnibar, the editor) is
+ * reached by no window message a content script sends: page script in the same
+ * window could post the same one, and no check on origin or source can tell them
+ * apart -- so the top frame calls the relay in uiframe.js directly, and a child
+ * frame goes through the background (relayToUiHost / relayToFrame).
  *
  * An extension document keeps the bare name, since several bundles share one --
  * options.html, markdown.html and neovim.html each load content.js next to their
@@ -244,19 +245,6 @@ const runtime = (function() {
     self.getTopURL = function(cb) {
         getTopURLPromise.then(function(url) {
             cb(url);
-        });
-    };
-
-    self.postTopMessage = function(msg) {
-        getTopURLPromise.then(function(topUrl) {
-            if (window === top) {
-                // Firefox use "resource://pdf.js" as window.origin for pdf viewer
-                topUrl = window.location.origin;
-            }
-            if (topUrl === "null" || new URL(topUrl).origin === "file://") {
-                topUrl = "*";
-            }
-            top.postMessage(msg, topUrl);
         });
     };
 

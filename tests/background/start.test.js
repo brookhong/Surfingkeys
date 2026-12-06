@@ -3077,6 +3077,55 @@ describe('start', () => {
         });
     });
 
+    describe('ui host relay', () => {
+        // The road between a child frame's content script and the relay in the top
+        // frame (uiframe.js). It exists so that no window message has to be trusted:
+        // page script can post any of those, but cannot send an extension message.
+        const inFrame = (tabId, frameId, documentId) => ({...senderFor(tabId), frameId, documentId});
+        const relayed = (chrome) => chrome.tabs.sendMessage.mock.calls
+            .filter((c) => c[1] && /^relayTo/.test(c[1].subject))
+            .map((c) => ({tabId: c[0], message: c[1], options: c[2]}));
+
+        it('hands a child frame\'s message to its own tab\'s top frame, naming the sender', () => {
+            const {chrome, dispatch} = bootstrap();
+            dispatch(runtimeMessage('relayToUiHost', {message: {action: 'openOmnibar'}}), inFrame(12, 3, 'd3'));
+            expect(relayed(chrome)).toEqual([{
+                tabId: 12,
+                message: {subject: 'relayToUiHost', message: {action: 'openOmnibar'}, frameId: 3, documentId: 'd3'},
+                options: {frameId: 0},
+            }]);
+        });
+
+        it('takes the sender\'s frame from the browser, never from the message', () => {
+            const {chrome, dispatch} = bootstrap();
+            dispatch(runtimeMessage('relayToUiHost', {message: {action: 'x'}, frameId: 7, documentId: 'forged'}), inFrame(12, 3, 'd3'));
+            expect(relayed(chrome)[0].message).toMatchObject({frameId: 3, documentId: 'd3'});
+        });
+
+        it('relays nothing for the top frame, which calls the relay directly', () => {
+            const {chrome, dispatch} = bootstrap();
+            dispatch(runtimeMessage('relayToUiHost', {message: {action: 'x'}}), senderFor(12));
+            dispatch(runtimeMessage('relayToUiHost', {message: {action: 'x'}}), {});
+            expect(relayed(chrome)).toEqual([]);
+        });
+
+        it('answers a child frame by its document, or by its frame when there is none', () => {
+            const {chrome, dispatch} = bootstrap();
+            dispatch(runtimeMessage('relayToFrame', {frameId: 3, documentId: 'd3', message: {action: 'activated'}}), senderFor(12));
+            dispatch(runtimeMessage('relayToFrame', {frameId: 4, message: {action: 'activated'}}), senderFor(12));
+            expect(relayed(chrome)).toEqual([
+                {tabId: 12, message: {subject: 'relayToFrame', message: {action: 'activated'}}, options: {documentId: 'd3'}},
+                {tabId: 12, message: {subject: 'relayToFrame', message: {action: 'activated'}}, options: {frameId: 4}},
+            ]);
+        });
+
+        it('answers only on behalf of the top frame, which holds the relay', () => {
+            const {chrome, dispatch} = bootstrap();
+            dispatch(runtimeMessage('relayToFrame', {frameId: 4, message: {action: 'executeUserCommand'}}), inFrame(12, 3));
+            expect(relayed(chrome)).toEqual([]);
+        });
+    });
+
     describe('llm provider configuration', () => {
         it('picks up the ollama model from snippets', () => {
             const {dispatch} = bootstrap();

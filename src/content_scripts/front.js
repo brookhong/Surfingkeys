@@ -7,6 +7,7 @@ import {
     getBrowserName,
     getDocumentOrigin,
     getElements,
+    getExtensionOrigin,
     httpRequest,
     initSKFunctionListener,
     isEditable,
@@ -38,8 +39,21 @@ function createFront(insert, normal, hints, visual, browser) {
             createUiHost(browser, (res) => {
                 resolve(res);
                 applyUserSettings();
-            });
+            }, receiveFromUiHost);
         });
+    }
+
+    // The top frame's relay, created on first use. Not for what does not need one:
+    // hiding a keystroke nobody was shown, or anything before document.body exists,
+    // which the frontend iframe cannot be attached without (#2132).
+    function withUiHost(message, cb) {
+        if (!frontendPromise) {
+            if (message.action === "hideKeystroke" || document.body === null) {
+                return;
+            }
+            newFrontEnd();
+        }
+        frontendPromise.then(cb);
     }
 
     var _callbacks = {};
@@ -51,22 +65,32 @@ function createFront(insert, normal, hints, visual, browser) {
             args.ack = true;
             _callbacks[args.id] = successById;
         }
-        if (window !== top) {
-            runtime.postTopMessage({surfingkeys_uihost_data: args});
-        } else {
-            if (!frontendPromise) {
-                // no need to create frontend iframe if the action is to hide key stroke
-                // and frontend UI must be created after document.body is ready(#2132)
-                if (args.action === "hideKeystroke" || document.body === null) {
-                    return;
-                }
-                newFrontEnd();
-            }
-            frontendPromise.then(function() {
-                runtime.postTopMessage({surfingkeys_uihost_data: args});
-            });
-        }
+        sendToUiHost(args);
     };
+
+    /*
+     * To the relay in the top frame (uiframe.js), which accepts nothing by window
+     * message from a content script: page script in the same window could post the
+     * very same message, and run any omnibar command with it -- setProxy included.
+     * The top frame calls it directly; a child frame goes through the background,
+     * which page script cannot reach.
+     */
+    function sendToUiHost(message) {
+        if (window === top) {
+            withUiHost(message, (uiHost) => uiHost.receiveFromTop(message));
+        } else {
+            RUNTIME('relayToUiHost', { message });
+        }
+    }
+    if (window === top) {
+        runtime.on('relayToUiHost', function(msg) {
+            withUiHost(msg.message, (uiHost) => uiHost.receiveFromFrame(msg.message, msg.frameId, msg.documentId));
+        });
+    } else {
+        runtime.on('relayToFrame', function(msg) {
+            receiveFromUiHost(msg.message);
+        });
+    }
 
     function applyUICommand(cmd) {
         _uiUserSettings.push(cmd);
@@ -812,22 +836,16 @@ function createFront(insert, normal, hints, visual, browser) {
         }
     });
 
-    window.addEventListener('message', function (event) {
-        var _message = event.data && (event.data.surfingkeys_content_data || event.data.dictorium_data);
-        if (_message === undefined) {
+    /*
+     * What the relay in the top frame (uiframe.js) hands this frame: called directly
+     * in the top frame, and through the background in a child frame -- never from a
+     * window message, which page script could forge as easily as read.
+     */
+    function receiveFromUiHost(_message) {
+        if (!_message) {
             return;
         }
-        if (_message.action === "performInlineQuery") {
-            self.performInlineQuery(_message.query, _message.pos, function (pos, queryResult) {
-                event.source.postMessage({surfingkeys_content_data: {
-                    action: "performInlineQueryResult",
-                    pos: pos,
-                    result: queryResult
-                }}, event.origin);
-            });
-        } else if (_message.action === "performInlineQueryResult") {
-            _showQueryResult(_message.pos, _message.result);
-        } else if (_message.action === "frontendDestroyed") {
+        if (_message.action === "frontendDestroyed") {
             frontendPromise = undefined;
         } else if (_active) {
             if (_callbacks[_message.id]) {
@@ -842,24 +860,62 @@ function createFront(insert, normal, hints, visual, browser) {
                     if (!ret.then) {
                         ret = Promise.resolve(ret);
                     }
-                    ret.then((data) =>
-                      runtime.postTopMessage({surfingkeys_uihost_data: {
-                          data,
-                          toFrontend: true,
-                          origin: _message.origin,
-                          id: _message.id
-                      }}));
+                    ret.then((data) => sendToUiHost({
+                        data,
+                        toFrontend: true,
+                        origin: _message.origin,
+                        id: _message.id
+                    }));
                 }
             }
         } else if (_message.action === "activated") {
             _actions['activated'](_message);
-        } else if (_message.type === "DictoriumViewReady") {
-            // make inline query also work on dictorium frame continuously
-            _actions['activated'](_message);
         }
-        if (!event.data.dictorium_data) {
-            event.stopImmediatePropagation();
+    }
+
+    const extensionOrigin = getExtensionOrigin();
+    /*
+     * Window messages are taken only where the sender can be told apart from page
+     * script: by an origin no page can have, or by being the one frame this page
+     * itself created. Anything else here would let page script run the actions above
+     * -- executeUserCommand, dialogResponse -- as if Surfingkeys had asked.
+     */
+    window.addEventListener('message', function (event) {
+        const data = event.data;
+        if (!data) {
+            return;
         }
+        if (data.dictorium_data) {
+            // make inline query also work on dictorium frame continuously; it is
+            // posted by page script, so it may switch the frame on and nothing more
+            if (data.dictorium_data.type === "DictoriumViewReady") {
+                _actions['activated'](data.dictorium_data);
+            }
+            return;
+        }
+        const _message = data.surfingkeys_content_data;
+        if (_message === undefined) {
+            return;
+        }
+        if (_message.action === "performInlineQuery" && event.origin === extensionOrigin) {
+            // asked by an extension page through its proxyFrame (see performInlineQuery)
+            self.performInlineQuery(_message.query, _message.pos, function (pos, queryResult) {
+                event.source.postMessage({surfingkeys_content_data: {
+                    action: "performInlineQueryResult",
+                    pos: pos,
+                    result: queryResult
+                }}, event.origin);
+            });
+        } else if (_message.action === "performInlineQueryResult" && _showQueryResult) {
+            const proxyFrame = document.getElementById("proxyFrame");
+            if (!proxyFrame || event.source !== proxyFrame.contentWindow) {
+                return;
+            }
+            _showQueryResult(_message.pos, _message.result);
+        } else {
+            return;
+        }
+        event.stopImmediatePropagation();
     }, true);
 
     var uiHostDetaching;

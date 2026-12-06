@@ -2215,6 +2215,43 @@ function start(browser) {
         };
     };
 
+    /*
+     * The road between a child frame's content script and the relay in its tab's
+     * top frame (uiframe.js), both ways. It runs here rather than by window message
+     * because nothing in a window message says who sent it -- a frame's page script
+     * can post anything its content script can -- while only an extension's own
+     * scripts can reach this. The sender's frame is named from `sender`, never from
+     * the message, so a frame cannot speak for another.
+     */
+    self.relayToUiHost = function(message, sender, sendResponse) {
+        if (!sender.tab || typeof sender.frameId !== "number" || sender.frameId === 0) {
+            return;
+        }
+        sendTabMessage(sender.tab.id, 0, {
+            subject: "relayToUiHost",
+            message: message.message,
+            frameId: sender.frameId,
+            documentId: sender.documentId
+        });
+    };
+    // only the top frame holds the relay, so only it may answer through here
+    self.relayToFrame = function(message, sender, sendResponse) {
+        if (!sender.tab || sender.frameId !== 0 || typeof message.frameId !== "number") {
+            return;
+        }
+        const target = message.documentId
+            ? { documentId: message.documentId }
+            : { frameId: message.frameId };
+        const p = chrome.tabs.sendMessage(sender.tab.id, {
+            subject: "relayToFrame",
+            message: message.message
+        }, target);
+        if (p) {
+            // the frame may be gone, or navigated to a page with no content script
+            p.catch(() => {});
+        }
+    };
+
     function updateProxy(message, cb) {
         loadSettings(['proxyMode', 'proxy', 'autoproxy_hosts'], function(proxyConf) {
             if (message.operation === "deleteProxyPair") {

@@ -1,11 +1,12 @@
 import { LOG } from '../common/utils.js';
-import { runtime } from './common/runtime.js';
+import { RUNTIME } from './common/runtime.js';
 import {
     getBrowserName,
-    getDocumentOrigin
+    getDocumentOrigin,
+    getExtensionOrigin,
 } from './common/utils.js';
 
-function createUiHost(browser, onload) {
+function createUiHost(browser, onload, toTopContent) {
     var uiHost = document.createElement("div");
     uiHost.style.display = "block";
     uiHost.style.opacity = 1;
@@ -27,43 +28,70 @@ function createUiHost(browser, onload) {
     uiHost.attachShadow({ mode: 'open' });
     uiHost.shadowRoot.appendChild(ifr);
 
+    const extensionOrigin = getExtensionOrigin();
+
+    /*
+     * Who may talk to the frontend, and how each is answered. Nothing a page can
+     * post is honoured: a window message carries no proof of who sent it, since a
+     * frame's content script and its page script share the window -- and a secret
+     * put in one is read by every listener on that window, the page's included.
+     *
+     * - The frontend is the one sender a message can be checked for: it is an
+     *   extension page, and `event.origin` cannot be forged.
+     * - This frame's own content script calls in directly (`receiveFromTop`).
+     * - A content script in a child frame goes through the background, which tells
+     *   us its frameId (`receiveFromFrame`), and is answered the same way.
+     */
+    const topContent = {
+        key: "top",
+        deliver: toTopContent
+    };
+    function frameContent(frameId, documentId) {
+        return {
+            key: documentId || `frame:${frameId}`,
+            deliver: (message) => RUNTIME('relayToFrame', { frameId, documentId, message })
+        };
+    }
+
+    // what a content script asks of the frontend
+    function fromContent(_message, from) {
+        if (!_message || !_message.toFrontend) {
+            return;
+        }
+        ifr.contentWindow.postMessage({surfingkeys_frontend_data: _message}, frontEndURL);
+        if (['showStatus', 'showEditor', 'openOmnibar', 'openFinder', 'chooseTab'].indexOf(_message.action) !== -1) {
+            if (!activeContent || activeContent.key !== from.key) {
+                const reason = `${_message.action}@${performance.now()}`;
+                if (activeContent) {
+                    activeContent.deliver({ action: 'deactivated', reason });
+                }
+                activeContent = from;
+                activeContent.deliver({ action: 'activated', reason });
+            }
+        }
+    }
+    uiHost.receiveFromTop = function(_message) {
+        fromContent(_message, topContent);
+    };
+    uiHost.receiveFromFrame = function(_message, frameId, documentId) {
+        fromContent(_message, frameContent(frameId, documentId));
+    };
+
     function _onWindowMessage(event) {
         var _message = event.data && event.data.surfingkeys_uihost_data;
         if (_message === undefined) {
             return;
         }
-        if (_message.toFrontend) {
-            // forward message to frontend
-            ifr.contentWindow.postMessage({surfingkeys_frontend_data: _message}, frontEndURL);
-            if (_message.toFrontend && event.source
-                && ['showStatus', 'showEditor', 'openOmnibar', 'openFinder', 'chooseTab'].indexOf(_message.action) !== -1) {
-                if (!activeContent || activeContent.window !== event.source) {
-                    // reset active Content
-
-                    if (activeContent) {
-                        activeContent.window.postMessage({surfingkeys_content_data: {
-                            action: 'deactivated',
-                            reason: `${_message.action}@${event.timeStamp}`
-                        }}, activeContent.origin);
-                    }
-
-                    activeContent = {
-                        window: event.source,
-                        origin: _message.origin
-                    };
-
-                    activeContent.window.postMessage({surfingkeys_content_data: {
-                        action: 'activated',
-                        reason: `${_message.action}@${event.timeStamp}`
-                    }}, activeContent.origin);
-                }
-            }
-        } else if (_message.action && _actions.hasOwnProperty(_message.action)) {
+        if (event.source !== ifr.contentWindow || event.origin !== extensionOrigin) {
+            // page script, or a frame that should have come through the background
+            return;
+        }
+        if (_message.action && _actions.hasOwnProperty(_message.action)) {
             _actions[_message.action](_message);
         } else if (_message.toContent) {
             // forward message to content
             if (activeContent) {
-                activeContent.window.postMessage({surfingkeys_content_data: _message}, activeContent.origin);
+                activeContent.deliver(_message);
             }
         }
         event.stopImmediatePropagation();
@@ -102,9 +130,7 @@ function createUiHost(browser, onload) {
                 if (browser.getBackFocusFromFrontend) {
                     browser.getBackFocusFromFrontend();
                 } else {
-                    activeContent.window.postMessage({surfingkeys_content_data: {
-                        action: 'getBackFocus'
-                    }}, activeContent.origin);
+                    activeContent.deliver({ action: 'getBackFocus' });
                 }
             }
             if (document.body) {
@@ -135,9 +161,7 @@ function createUiHost(browser, onload) {
     };
     _actions['destroyFrontendAck'] = function(response) {
         if (response.data === true) {
-            runtime.postTopMessage({surfingkeys_content_data: {
-                action: 'frontendDestroyed',
-            }});
+            toTopContent({ action: 'frontendDestroyed' });
             window.removeEventListener('message', _onWindowMessage, true);
             uiHost.remove();
         } else {
