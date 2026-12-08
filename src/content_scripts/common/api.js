@@ -194,7 +194,7 @@ function createAPI(clipboard, insert, normal, hints, visual, front, browser) {
                 for (var i = 0, il = keystrokes.length; i < il; i++) {
                     var ks = KeyboardUtils.encodeKeystroke(keystrokes[i]);
                     var node = mode.mappings.find(ks);
-                    if (node) {
+                    if (node && node.meta) {
                         _mappings.add(ks, node.meta);
                     }
                 }
