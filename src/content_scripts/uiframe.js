@@ -10,7 +10,8 @@ function createUiHost(browser, onload, toTopContent) {
     var uiHost = document.createElement("div");
     uiHost.style.display = "block";
     uiHost.style.opacity = 1;
-    uiHost.style.colorScheme = "auto";
+    // #2487 Firefox still has the bug.
+    uiHost.style.colorScheme = getBrowserName() === "Firefox" ? "light" : "auto";
     var frontEndURL = chrome.runtime.getURL('pages/frontend.html');
     var ifr = document.createElement("iframe");
     ifr.setAttribute('allowtransparency', true);
