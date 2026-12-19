@@ -218,9 +218,10 @@ function getDocumentOrigin() {
  * http(s), ws(s), ftp or file has the opaque origin "null", so
  * moz-extension:// and safari-web-extension:// URLs come back as "null" -- and a
  * check against that would take every sandboxed frame for an extension page.
+ * Needs normalization as Safari returns uppercase UUID.
  */
 function getExtensionOrigin() {
-    return chrome.runtime.getURL("/").replace(/\/$/, "");
+    return chrome.runtime.getURL("/").replace(/\/$/, "").toLowerCase();
 }
 
 function generateQuickGuid() {
