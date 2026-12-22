@@ -1707,6 +1707,34 @@ describe('start', () => {
             expect(chrome.tabs.move).toHaveBeenCalledWith(11, {index: 0});
         });
 
+        it.each([
+            ['left of the previous group', 6, -1, false, 2],
+            ['right of the next group', 6, 1, false, 8],
+            ['left edge after pinned tabs', 6, -1, true, 1],
+            ['right edge', 6, 1, true, -1],
+            ['no previous group', 2, -1, false, null],
+            ['no next group', 9, 1, false, null],
+            ['ungrouped tab', 4, 1, true, null],
+        ])('handles tab-group movement: %s', async (_label, id, direction, edge, index) => {
+            const tabs = [-1, -1, 10, 10, -1, 20, 20, 20, -1, 30, 30, -1]
+                .map((groupId, index) => ({id: index, index, groupId, pinned: index === 0}));
+            const {chrome, dispatch} = bootstrap();
+            chrome.tabs.query.mockImplementation((_query, cb) => cb(tabs));
+            chrome.tabGroups = {
+                TAB_GROUP_ID_NONE: -1,
+                move: jest.fn((_id, _options, cb) => cb()),
+            };
+
+            dispatch({action: 'moveTabGroup', direction, edge}, {tab: {id, windowId: 1}});
+            await flushPromises();
+            expect(chrome.tabs.query).toHaveBeenCalledWith({windowId: 1}, expect.any(Function));
+            if (index === null) {
+                expect(chrome.tabGroups.move).not.toHaveBeenCalled();
+            } else {
+                expect(chrome.tabGroups.move).toHaveBeenCalledWith(20, {index}, expect.any(Function));
+            }
+        });
+
         it('zooms relative to the current factor', () => {
             const {chrome, dispatch} = bootstrap();
             chrome.tabs.getZoom = jest.fn((id, cb) => cb(1.2));

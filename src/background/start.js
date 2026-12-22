@@ -2077,6 +2077,49 @@ function start(browser) {
             });
         });
     };
+    const movingTabGroups = new Set();
+    self.moveTabGroup = function({direction, edge}, {tab}) {
+        if (!tab || !chrome.tabGroups?.move || (direction !== -1 && direction !== 1) ||
+            movingTabGroups.has(tab.windowId)) {
+            return;
+        }
+        const {id, windowId} = tab;
+        const ungrouped = chrome.tabGroups.TAB_GROUP_ID_NONE;
+        movingTabGroups.add(windowId);
+        chromeCall((cb) => chrome.tabs.query({windowId}, cb)).then((tabs) => {
+            tabs.sort((a, b) => a.index - b.index);
+            const groupId = tabs.find((tab) => tab.id === id)?.groupId;
+            if (groupId == null || groupId === ungrouped) {
+                return;
+            }
+
+            let index;
+            if (edge) {
+                index = direction === -1 ? tabs.filter((tab) => tab.pinned).length : -1;
+            } else {
+                const group = tabs.filter((tab) => tab.groupId === groupId);
+                const first = group[0].index;
+                const last = group[group.length - 1].index;
+                const isGrouped = (tab) => tab.groupId != null && tab.groupId !== ungrouped;
+                const neighbor = direction === -1
+                    ? tabs.slice(0, first).findLast(isGrouped)
+                    : tabs.slice(last + 1).find(isGrouped);
+                if (!neighbor) {
+                    return;
+                }
+                const inNeighbor = (tab) => tab.groupId === neighbor.groupId;
+                // Moving right removes the source tabs before the insertion point.
+                index = direction === -1
+                    ? tabs.find(inNeighbor).index
+                    : tabs.findLast(inNeighbor).index + 1 - group.length;
+            }
+            return chromeCall((cb) => chrome.tabGroups.move(groupId, {index}, cb));
+        }).catch((error) => {
+            console.warn("Could not move tab group:", error);
+        }).finally(() => {
+            movingTabGroups.delete(windowId);
+        });
+    };
     function _quit() {
         chrome.windows.getAll({
             populate: false
