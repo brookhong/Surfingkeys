@@ -1029,6 +1029,16 @@ export default function(api, clipboard, insert, normal, hints, visual, front, br
         mapkey(';gw', '#3Gather all tabs into current window',  function() {
             RUNTIME("gatherWindows");
         });
+        if (browserName === "Chrome") {
+            for (const [keys, annotation, direction, edge] of [
+                [';gh', '#3Move tab group before the group to its left', -1, false],
+                [';gl', '#3Move tab group after the group to its right', 1, false],
+                [';g0', '#3Move tab group to the far left', -1, true],
+                [';g$', '#3Move tab group to the far right', 1, true],
+            ]) {
+                mapkey(keys, annotation, () => RUNTIME('moveTabGroup', {direction, edge}));
+            }
+        }
         mapkey('<<', '#3Move current tab to left', function() {
             RUNTIME('moveTab', {
                 step: -1
