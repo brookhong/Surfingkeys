@@ -425,7 +425,7 @@ function scrollIntoViewIfNeeded(elm, ignoreSize) {
     if (elm.scrollIntoViewIfNeeded) {
         elm.scrollIntoViewIfNeeded();
     } else if (!isElementPartiallyInViewport(elm, ignoreSize)) {
-        elm.scrollIntoView();
+        elm.scrollIntoView({ block: 'center' });
     }
 }
 
