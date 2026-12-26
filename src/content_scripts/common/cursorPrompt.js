@@ -37,7 +37,20 @@ class CursorPrompt {
     initMode() {
         const mode = new Mode("CursorPrompt");
 
-        mode.addEventListener('keydown', function(event) {
+        mode.addEventListener('keydown', (event) => {
+            /*
+             * A prompt whose list is not on screen must not act on a key: Enter would
+             * pick a candidate the user can no longer see -- the last one shown before
+             * the text stopped matching -- and swallow the key the page was meant to get.
+             * So the keys the prompt maps end it and fall through to the modes below.
+             * The exit is deferred because the mode stack is being walked right now, and
+             * removing this mode from it here makes that walk skip the mode underneath.
+             */
+            if (!this.element.isConnected && mode.mappings.find(event.sk_keyName)) {
+                this.matchStart = -1;
+                setTimeout(this.close.bind(this), 0);
+                return;
+            }
             if (event.sk_keyName.length) {
                 Mode.handleMapKey.call(mode, event);
             }
@@ -136,7 +149,7 @@ class CursorPrompt {
         if (!this.#suppressKeyup && this.matchStart !== -1) {
             let [v, ss] = this.#getValueAndSelectionStart();
             if (ss < this.matchStart || v[this.matchStart - 1] !== this.activator) {
-                this.element.remove();
+                this.close();
             } else {
                 this.#render();
             }
@@ -158,7 +171,10 @@ class CursorPrompt {
             const selection = document.getSelection();
             query = selection.focusNode.data.substr(this.matchStart, selection.focusOffset - this.matchStart);
         }
-        if (query.length < this.threshold || query[0] === " ") {
+        if (query[0] === " ") {
+            this.close();
+        } else if (query.length < this.threshold) {
+            // too little typed to filter on yet: the prompt waits, with nothing shown
             this.element.remove();
         } else {
             const choices = this.data.filter((c) => {
@@ -166,7 +182,9 @@ class CursorPrompt {
             }).slice(0, this.maxItems).map(this.renderer).join("");
 
             if (choices === "") {
-                this.element.remove();
+                // nothing matches and more typing only narrows the filter, so the prompt
+                // ends; a hidden one would go on taking keys from the page
+                this.close();
             } else {
                 setSanitizedContent(this.element, choices);
                 document.body.append(this.element);

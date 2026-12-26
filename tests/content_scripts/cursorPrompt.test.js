@@ -1,4 +1,5 @@
 import CursorPrompt from '../../src/content_scripts/common/cursorPrompt.js';
+import KeyboardUtils from '../../src/content_scripts/common/keyboardUtils.js';
 
 jest.mock('../../src/content_scripts/common/utils.js', () => ({
     createElementWithContent: (tag, content, attrs) => {
@@ -18,9 +19,11 @@ jest.mock('../../src/content_scripts/common/utils.js', () => ({
 // decided before any of that
 jest.mock('../../src/content_scripts/common/mode.js', () => {
     function Mode() {
-        this.addEventListener = () => this;
-        this.enter = () => {};
-        this.exit = () => {};
+        this.listeners = {};
+        this.active = false;
+        this.addEventListener = (name, fn) => { this.listeners[name] = fn; return this; };
+        this.enter = () => { this.active = true; };
+        this.exit = () => { this.active = false; };
     }
     Mode.handleMapKey = () => {};
     return { __esModule: true, default: Mode };
@@ -107,6 +110,67 @@ describe('cursorPrompt candidates', () => {
         // being completed
         test('matches the whole candidate without a key', () => {
             expect(render(commands, 12, undefined, 'clipboard')).toHaveLength(1);
+        });
+    });
+
+    /*
+     * A prompt whose list is gone must not keep taking keys: Enter used to insert the
+     * last candidate shown before the text stopped matching -- `:brookhong` became the
+     * broken heart offered for `:bro`.
+     */
+    describe('a list that is not on screen', () => {
+        const open = (threshold) => {
+            const prompt = new CursorPrompt((c) => `<div>${c}</div>`, (elm) => elm.innerText);
+            input.value = ":";
+            input.setSelectionRange(1, 1);
+            prompt.activate(input, ['broken heart'], threshold);
+            return prompt;
+        };
+        const type = (prompt, typed) => {
+            input.value = `:${typed}`;
+            input.setSelectionRange(input.value.length, input.value.length);
+            prompt.onKeyUp({});
+        };
+
+        test('ends the prompt once nothing matches', () => {
+            const prompt = open(2);
+            type(prompt, 'bro');
+            expect(prompt.element.isConnected).toBe(true);
+
+            type(prompt, 'broo');
+            expect(prompt.element.isConnected).toBe(false);
+            expect(prompt.mode.active).toBe(false);
+        });
+
+        test('ends the prompt when the cursor leaves the match', () => {
+            const prompt = open(2);
+            type(prompt, 'bro');
+            input.setSelectionRange(0, 0);
+            prompt.onKeyUp({});
+
+            expect(prompt.mode.active).toBe(false);
+        });
+
+        // below the threshold nothing is shown yet, so Enter belongs to the page
+        test('lets Enter through and ends the prompt', () => {
+            jest.useFakeTimers();
+            const prompt = open(2);
+            type(prompt, 'b');
+            const event = { sk_keyName: KeyboardUtils.encodeKeystroke("<Enter>") };
+            prompt.mode.listeners.keydown(event);
+
+            expect(event.sk_suppressed).toBeUndefined();
+            jest.runAllTimers();
+            expect(prompt.mode.active).toBe(false);
+            expect(input.value).toBe(':b');
+            jest.useRealTimers();
+        });
+
+        test('still waits for more typing below the threshold', () => {
+            const prompt = open(2);
+            type(prompt, 'b');
+
+            expect(prompt.mode.active).toBe(true);
         });
     });
 });
