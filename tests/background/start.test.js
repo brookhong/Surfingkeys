@@ -806,6 +806,32 @@ describe('start', () => {
             expect(settings.llm.custom).toBeUndefined();
         });
 
+        it('registers a router known by name without a serviceUrl, and lists its models', async () => {
+            const {dispatch} = bootstrap();
+            const settings = {llm: {custom: {
+                trustedrouter: {apiKey: 'k', model: 'm'},
+                nowhere: {apiKey: 'k', model: 'm'},
+            }}};
+            dispatch({action: 'updateSettings', scope: 'snippets', settings}, senderFor(12));
+
+            const {sendResponse} = dispatch({action: 'getAllLlmProviders', needResponse: true}, senderFor(12));
+            expect(sendResponse.mock.calls[0][0].providers).toContain('trustedrouter');
+            // a name that is not a router's says nothing about where to send a request
+            expect(sendResponse.mock.calls[0][0].providers).not.toContain('nowhere');
+
+            const realFetch = global.fetch;
+            global.fetch = jest.fn(() => Promise.resolve({ok: true, status: 200, json: () => Promise.resolve({data: [{id: 'a/b'}]})}));
+            try {
+                const listed = dispatch({action: 'getLlmModels', provider: 'trustedrouter', needResponse: true}, senderFor(12));
+                const failed = dispatch({action: 'getLlmModels', provider: 'ollama', needResponse: true}, senderFor(12));
+                await new Promise((resolve) => setTimeout(resolve, 0));
+                expect(listed.sendResponse.mock.calls[0][0]).toEqual({models: ['a/b']});
+                expect(failed.sendResponse.mock.calls[0][0].error).toContain('not a custom provider');
+            } finally {
+                global.fetch = realFetch;
+            }
+        });
+
         it('refuses to shadow a built-in llm provider with a custom one', () => {
             const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
             const {dispatch} = bootstrap();

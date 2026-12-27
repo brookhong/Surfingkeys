@@ -475,6 +475,32 @@ function ollama(req, opts) {
 
 const customClients = {};
 
+/*
+ * Routers a custom provider can be named after, so that it needs only a key: the name
+ * supplies the address. What else is known about one goes by the ADDRESS rather than
+ * the name, since a user may call a provider anything and point it anywhere -- the name
+ * alone would send a header to a host it is not meant for.
+ */
+const routers = {
+    openrouter: {
+        serviceUrl: 'https://openrouter.ai/api/v1/chat/completions',
+    },
+    trustedrouter: {
+        serviceUrl: 'https://api.trustedrouter.com/v1/chat/completions',
+        // the full list also names image, audio, video and embedding models
+        modelsUrl: 'https://api.trustedrouter.com/v1/models?output_modalities=text',
+        headers: { 'X-Title': 'Surfingkeys' },
+    },
+};
+const routerAt = serviceUrl => Object.values(routers).find(r => r.serviceUrl === serviceUrl);
+
+// a custom provider as the settings give it, with the address its name supplies
+export function withServiceUrl(name, client) {
+    return client && !client.serviceUrl && routers.hasOwnProperty(name)
+        ? { ...client, serviceUrl: routers[name].serviceUrl }
+        : client;
+}
+
 function openAICompatible(req, opts, client) {
     const nextLines = lineSplitter();
     const abortCtrl = new AbortController();
@@ -492,8 +518,10 @@ function openAICompatible(req, opts, client) {
         fail(`Please set api key for ${client.name || 'the provider'} correctly.`);
         return () => abortCtrl.abort();
     }
-    if (!client.model) {
-        fail('Please set model correctly.');
+    // a model picked in the chat outranks the one in the settings
+    const model = req.model || client.model;
+    if (!model) {
+        fail('Please set model correctly, or pick one with /model.');
         return () => abortCtrl.abort();
     }
 
@@ -528,9 +556,10 @@ function openAICompatible(req, opts, client) {
         headers: {
             Authorization: `Bearer ${client.apiKey}`,
             'Content-Type': 'application/json',
+            ...(routerAt(client.serviceUrl) || {}).headers,
         },
         body: JSON.stringify({
-            model: client.model,
+            model,
             stream: true,
             tools: req.tools,
             // "none" ends tool calling for this turn while leaving `tools` declared,
@@ -684,6 +713,50 @@ function custom(req, opts) {
 
 custom.register = function(name, client) {
     customClients[name] = client;
+};
+
+// a router's list runs to megabytes, so this bounds reading it and not just connecting
+const MODELS_TIMEOUT_MS = 30000;
+
+/*
+ * Every model a custom provider lists that the chat can use, as ids in order.
+ *
+ * An entry that says which parameters it takes is left out when `tools` is not among
+ * them: the chat declares its tools in every question, which such a model refuses. Most
+ * providers say nothing about it, and theirs are all kept.
+ */
+custom.models = async function(name) {
+    const client = customClients[name];
+    if (!client || !client.serviceUrl) {
+        throw new Error(`${name} is not a custom provider, so its model is the one in settings.llm`);
+    }
+    const { modelsUrl } = routerAt(client.serviceUrl) || {};
+    const url = modelsUrl || client.serviceUrl.replace(/\/chat\/completions\/?$/, '/models');
+    if (url === client.serviceUrl) {
+        throw new Error(`${name} has no model list: its serviceUrl does not end in /chat/completions`);
+    }
+    const abortCtrl = new AbortController();
+    const timer = setTimeout(() => abortCtrl.abort(), MODELS_TIMEOUT_MS);
+    let data;
+    try {
+        const resp = await fetch(url, {
+            headers: client.apiKey ? { Authorization: `Bearer ${client.apiKey}` } : {},
+            signal: abortCtrl.signal,
+        });
+        if (!resp.ok) {
+            throw new Error(`${name} answered ${resp.status} for its model list`);
+        }
+        ({ data } = await resp.json());
+    } finally {
+        clearTimeout(timer);
+    }
+    const ids = (Array.isArray(data) ? data : [])
+        .filter(m => m && m.id && (!Array.isArray(m.supported_parameters) || m.supported_parameters.includes('tools')))
+        .map(m => m.id);
+    if (!ids.length) {
+        throw new Error(`${name} listed no models`);
+    }
+    return Array.from(new Set(ids)).sort();
 };
 
 export default {

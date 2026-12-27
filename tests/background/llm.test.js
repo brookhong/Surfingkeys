@@ -1,4 +1,4 @@
-import llmClients from '../../src/background/llm.js';
+import llmClients, { withServiceUrl } from '../../src/background/llm.js';
 import { AwsClient } from 'aws4fetch';
 
 /*
@@ -534,6 +534,104 @@ describe('openAI-compatible streaming', () => {
         await drive(sse([delta({ content: 'hi' }), '[DONE]']));
 
         expect(onComplete).toHaveBeenCalledTimes(1);
+    });
+
+    describe('a router known by name', () => {
+        const request = () => global.fetch.mock.calls[0];
+        const ask = async (provider, extra) => {
+            global.fetch = jest.fn(() => Promise.resolve(Object.assign(streamOf(sse(['[DONE]'])), { status: 200 })));
+            llmClients.custom({ provider, messages: [{ role: 'user', content: 'hi' }], ...extra }, opts);
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        };
+
+        it('needs no serviceUrl', async () => {
+            for (const [name, url] of [
+                ['openrouter', 'https://openrouter.ai/api/v1/chat/completions'],
+                ['trustedrouter', 'https://api.trustedrouter.com/v1/chat/completions'],
+            ]) {
+                llmClients.custom.register(name, withServiceUrl(name, { apiKey: 'k', model: 'deepseek/deepseek-v4-flash' }));
+                await ask(name);
+                expect(request()[0]).toBe(url);
+                expect(request()[1].headers.Authorization).toBe('Bearer k');
+            }
+            expect(withServiceUrl('someone-else', { apiKey: 'k' })).toEqual({ apiKey: 'k' });
+            expect(withServiceUrl('constructor', { apiKey: 'k' })).toEqual({ apiKey: 'k' });
+        });
+
+        // a name is the user's to give, so an address of their own is the one used and
+        // nothing meant for the router goes there
+        it('goes where its serviceUrl says when it has one', async () => {
+            llmClients.custom.register('trustedrouter', withServiceUrl('trustedrouter',
+                { serviceUrl: 'https://proxy.example/v1/chat/completions', apiKey: 'k', model: 'm' }));
+
+            await ask('trustedrouter');
+
+            expect(request()[0]).toBe('https://proxy.example/v1/chat/completions');
+            expect(request()[1].headers).not.toHaveProperty('X-Title');
+        });
+
+        it('names the app to TrustedRouter and to no other provider', async () => {
+            ['trustedrouter', 'openrouter'].forEach((name) => {
+                llmClients.custom.register(name, withServiceUrl(name, { apiKey: 'k', model: 'm' }));
+            });
+
+            await ask('trustedrouter');
+            expect(request()[1].headers['X-Title']).toBe('Surfingkeys');
+            await ask('openrouter');
+            expect(request()[1].headers).not.toHaveProperty('X-Title');
+            await ask('deepseek');
+            expect(request()[1].headers).not.toHaveProperty('X-Title');
+        });
+    });
+
+    it('answers with the model picked in the chat over the one in the settings', async () => {
+        global.fetch = jest.fn(() => Promise.resolve(Object.assign(streamOf(sse(['[DONE]'])), { status: 200 })));
+
+        llmClients.custom({ provider: 'deepseek', model: 'deepseek-reasoner', messages: [] }, opts);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(body().model).toBe('deepseek-reasoner');
+    });
+
+    describe('the models of a custom provider', () => {
+        const list = (data, status = 200) => {
+            global.fetch = jest.fn(() => Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve({ data }) }));
+        };
+
+        it('are read beside its chat address, with its own key', async () => {
+            list([{ id: 'deepseek-reasoner' }, { id: 'deepseek-chat' }]);
+
+            expect(await llmClients.custom.models('deepseek')).toEqual(['deepseek-chat', 'deepseek-reasoner']);
+            expect(global.fetch.mock.calls[0][0]).toBe('https://api.deepseek.com/models');
+            expect(global.fetch.mock.calls[0][1].headers).toEqual({ Authorization: 'Bearer k' });
+        });
+
+        // as long as the real list, so that a limit on it would show
+        it('are all of a long list, less the ones that say they take no tools', async () => {
+            llmClients.custom.register('trustedrouter', withServiceUrl('trustedrouter', { apiKey: 'k' }));
+            const data = Array.from({ length: 1200 }, (_, i) => ({
+                id: `vendor/model-${String(i).padStart(4, '0')}`,
+                supported_parameters: i % 4 ? ['max_tokens', 'tools'] : ['max_tokens'],
+            }));
+            list(data);
+
+            const models = await llmClients.custom.models('trustedrouter');
+
+            expect(models).toHaveLength(900);
+            expect(models).not.toContain('vendor/model-0000');
+            expect(models[899]).toBe('vendor/model-1199');
+            expect(global.fetch.mock.calls[0][0]).toBe('https://api.trustedrouter.com/v1/models?output_modalities=text');
+        });
+
+        it('say why when there are none to offer', async () => {
+            list([], 503);
+            await expect(llmClients.custom.models('deepseek')).rejects.toThrow('answered 503');
+            list([]);
+            await expect(llmClients.custom.models('deepseek')).rejects.toThrow('listed no models');
+            llmClients.custom.register('odd', { serviceUrl: 'https://odd.example/ask', apiKey: 'k' });
+            await expect(llmClients.custom.models('odd')).rejects.toThrow('has no model list');
+            await expect(llmClients.custom.models('ollama')).rejects.toThrow('not a custom provider');
+        });
     });
 
     it('reports a misconfigured provider and releases the caller', async () => {

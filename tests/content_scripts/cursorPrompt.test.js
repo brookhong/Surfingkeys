@@ -114,6 +114,43 @@ describe('cursorPrompt candidates', () => {
     });
 
     /*
+     * A list fetched on demand is not there while it loads: what is typed meanwhile
+     * narrows it once it arrives, and one arriving after the prompt was closed is not
+     * drawn over whatever the user went on to.
+     */
+    describe('a list that is still loading', () => {
+        const open = () => {
+            let arrive;
+            const prompt = new CursorPrompt((c) => `<div>${c}</div>`, (elm) => elm.innerText,
+                () => new Promise((resolve) => { arrive = resolve; }));
+            input.value = " ";
+            input.setSelectionRange(1, 1);
+            prompt.activate(input);
+            return { prompt, arrive: async (list) => { arrive(list); await Promise.resolve(); } };
+        };
+
+        test('is narrowed by what was typed while it loaded', async () => {
+            const { prompt, arrive } = open();
+            input.value = " son";
+            input.setSelectionRange(4, 4);
+            expect(() => prompt.onKeyUp({})).not.toThrow();
+
+            await arrive(['opus', 'sonnet']);
+
+            expect(Array.from(prompt.element.children).map((d) => d.textContent)).toEqual(['sonnet']);
+        });
+
+        test('is not shown once the prompt was closed', async () => {
+            const { prompt, arrive } = open();
+            prompt.close();
+
+            await arrive(['opus', 'sonnet']);
+
+            expect(prompt.element.isConnected).toBe(false);
+        });
+    });
+
+    /*
      * A prompt whose list is gone must not keep taking keys: Enter used to insert the
      * last candidate shown before the text stopped matching -- `:brookhong` became the
      * broken heart offered for `:bro`.

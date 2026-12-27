@@ -40,11 +40,8 @@ Set up credentials first:
                 model: 'meta-llama/llama-3.1-70b-instruct:free',
             },
             trustedrouter: {
-                serviceUrl: 'https://api.trustedrouter.com/v1/chat/completions',
                 // keys: https://trustedrouter.com/console/api-keys?utm_source=surfingkeys
                 apiKey: '***********************************',
-                // any id from https://api.trustedrouter.com/v1/models, such as
-                // 'anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash' or 'qwen/qwen3.7-max'
                 model: 'deepseek/deepseek-v4-flash',
             },
             deepseek: {
@@ -59,6 +56,10 @@ Set up credentials first:
             },
         }
     };
+
+A custom provider named `openrouter` or `trustedrouter` needs no `serviceUrl`; the name supplies it.
+
+`/model ` in the chat lists the models of the current custom provider, read live from the provider, and typing narrows them. Picking one keeps the conversation and lasts until you switch provider or reload the page; `/model` alone goes back to the one in `settings.llm`. Any other id can be typed too. A provider that says which of its models take tools (OpenRouter and TrustedRouter do) has the others left out, since every question carries the [browser tools](#browser-tools-available-to-the-llm).
 
 Other ways to start a chat:
 
