@@ -630,7 +630,7 @@ Surfingkeys默认使用[这个markdown分析器](https://github.com/chjj/marked)
 
 ## 大语言模型对话
 
-按`A`可以调出对话窗口，与大语言模型讨论你正在浏览的页面。只要在`settings.llm`里配置好密钥，就可以使用Ollama、Bedrock，以及任何兼容OpenAI API的服务（SiliconFlow、OpenRouter、DeepSeek、Gemini等）。对话还可以通过浏览器工具读取你的标签页、历史记录、书签等内容，每一次这样的调用都会先让你确认。`A`在Visual mode下以及Regional Hints mode（`L`然后`l`）下也能使用，只针对你选中的文本进行对话；在Insert mode下按`Ctrl-g`可以矫正当前输入框的语法。
+按`A`可以调出对话窗口，与大语言模型讨论你正在浏览的页面。只要在`settings.llm`里配置好密钥，就可以使用Ollama、Bedrock，以及任何兼容OpenAI API的服务（SiliconFlow、OpenRouter、TrustedRouter、DeepSeek、Gemini等）。对话还可以通过浏览器工具读取你的标签页、历史记录、书签等内容，每一次这样的调用都会先让你确认。`A`在Visual mode下以及Regional Hints mode（`L`然后`l`）下也能使用，只针对你选中的文本进行对话；在Insert mode下按`Ctrl-g`可以矫正当前输入框的语法。
 
 详细的服务商配置、完整的浏览器工具列表、确认提示和权限的工作方式、自定义系统提示词，以及Ollama故障排查，请参考[docs/LLM.md](docs/LLM.md)（英文文档）。
 

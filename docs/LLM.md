@@ -14,7 +14,7 @@ Press `A` to open a chat popup and talk to an AI provider. The current page is n
 
 * Ollama
 * Bedrock
-* Custom (any OpenAI-compatible API — SiliconFlow, OpenRouter, DeepSeek, Gemini, etc.)
+* Custom (any OpenAI-compatible API — SiliconFlow, OpenRouter, TrustedRouter, DeepSeek, Gemini, etc.)
 
 Set up credentials first:
 
@@ -38,6 +38,14 @@ Set up credentials first:
                 serviceUrl: 'https://openrouter.ai/api/v1/chat/completions',
                 apiKey: '***********************************',
                 model: 'meta-llama/llama-3.1-70b-instruct:free',
+            },
+            trustedrouter: {
+                serviceUrl: 'https://api.trustedrouter.com/v1/chat/completions',
+                // keys: https://trustedrouter.com/console/api-keys?utm_source=surfingkeys
+                apiKey: '***********************************',
+                // any id from https://api.trustedrouter.com/v1/models, such as
+                // 'anthropic/claude-sonnet-5.5', 'google/gemini-3.5-flash' or 'qwen/qwen3.7-max'
+                model: 'deepseek/deepseek-v4-flash',
             },
             deepseek: {
                 serviceUrl: 'https://api.deepseek.com/chat/completions',
