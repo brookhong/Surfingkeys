@@ -94,7 +94,10 @@ class CursorPrompt {
         } else if (this.fetcher) {
             this.fetcher().then((res) => {
                 this.data = res;
-                this.#render();
+                // a list from the network can arrive after the user has moved on
+                if (this.matchStart !== -1) {
+                    this.#render();
+                }
             });
         }
 
@@ -160,6 +163,7 @@ class CursorPrompt {
     close() {
         this.element.remove();
         this.mode.exit();
+        this.matchStart = -1;
     }
 
     #render() {
@@ -176,6 +180,8 @@ class CursorPrompt {
         } else if (query.length < this.threshold) {
             // too little typed to filter on yet: the prompt waits, with nothing shown
             this.element.remove();
+        } else if (!this.data) {
+            // still loading: what is typed meanwhile narrows the list once it is here
         } else {
             const choices = this.data.filter((c) => {
                 return this.keyOf(c).indexOf(query) !== -1;

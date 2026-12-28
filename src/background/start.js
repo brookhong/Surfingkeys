@@ -3,7 +3,7 @@ import {
     NATIVE_LOCAL_PATH,
     filterByTitleOrUrl,
 } from '../common/utils.js';
-import llmClients from './llm.js';
+import llmClients, { withServiceUrl } from './llm.js';
 
 function request(url, onReady, headers, data, onException) {
     headers = headers || {};
@@ -215,12 +215,13 @@ function _registerLlmProviders(llmConf) {
     if (llmConf.custom) {
         const reservedNames = ['bedrock', 'ollama', 'custom'];
         for (const name in llmConf.custom) {
-            if (llmConf.custom.hasOwnProperty(name) && llmConf.custom[name].serviceUrl) {
+            const client = withServiceUrl(name, llmConf.custom[name]);
+            if (llmConf.custom.hasOwnProperty(name) && client.serviceUrl) {
                 if (reservedNames.indexOf(name) !== -1) {
                     console.warn(`[Surfingkeys] "${name}" is a built-in LLM provider, skipped as a custom provider.`);
                     continue;
                 }
-                llmClients.custom.register(name, llmConf.custom[name]);
+                llmClients.custom.register(name, client);
                 llmClients[name] = llmClients.custom;
             }
         }
@@ -2757,6 +2758,15 @@ function start(browser) {
             _response(message, sendResponse, {
                 providers: Object.keys(llmClients).filter(p => p !== 'custom')
             });
+        });
+    };
+
+    self.getLlmModels = function (message, sender, sendResponse) {
+        // the same wait: the provider asked about may be one of those not read back yet
+        whenLlmProvidersReady(function() {
+            llmClients.custom.models(message.provider)
+                .then((models) => _response(message, sendResponse, { models }))
+                .catch((e) => _response(message, sendResponse, { error: e.message }));
         });
     };
 

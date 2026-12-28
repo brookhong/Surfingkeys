@@ -3158,6 +3158,53 @@ describe('llmchat agents', () => {
         expect(JSON.parse(storedFor('https://p.com')).provider).toBe('bedrock');
     });
 
+    describe('/model', () => {
+        const asked = () => mockRUNTIME.mock.calls.filter(([action]) => action === 'llmRequest').pop()[1];
+
+        beforeEach(async () => {
+            mockRUNTIME.mockImplementation((action, args, cb) => {
+                if (action === 'getAllLlmProviders') { cb({ providers: ['ollama', 'trustedrouter', 'openrouter'] }); }
+            });
+            await open('https://p.com');
+        });
+
+        test('answers with the picked model and keeps the conversation', async () => {
+            send('/provider trustedrouter');
+            send('first question');
+            expect(asked()).not.toHaveProperty('model');
+            await answer('first answer');
+
+            send('/model deepseek/deepseek-v4-flash');
+            send('second question');
+
+            expect(header()).toBe('trustedrouter · deepseek/deepseek-v4-flash');
+            expect(asked().model).toBe('deepseek/deepseek-v4-flash');
+            expect(asked().messages.map((m) => m.content)).toEqual(expect.arrayContaining(['first question', 'first answer']));
+        });
+
+        test('goes back to the settings with no name, and with another provider', () => {
+            send('/provider trustedrouter');
+            send('/model a/b');
+            send('/model');
+            expect(header()).toBe('trustedrouter');
+
+            send('/model a/b');
+            send('/provider openrouter');
+            send('a question');
+            expect(header()).toBe('openrouter');
+            expect(asked()).not.toHaveProperty('model');
+        });
+
+        test('leaves a built-in provider alone, and says so', () => {
+            send('/model a/b');
+            send('a question');
+
+            expect(notices()).toContain('settings.llm.ollama');
+            expect(header()).toBe('ollama');
+            expect(asked()).not.toHaveProperty('model');
+        });
+    });
+
     test('lists the agents and marks the one answering', async () => {
         await open('https://p.com');
         send('/agents translator');
@@ -3234,7 +3281,7 @@ describe('llmchat agents', () => {
             type('/');
 
             expect(names()).toEqual([
-                'agents', 'clear', 'clearPromptHistory', 'copy', 'permissions', 'provider',
+                'agents', 'clear', 'clearPromptHistory', 'copy', 'model', 'permissions', 'provider',
             ]);
         });
 
@@ -3260,6 +3307,56 @@ describe('llmchat agents', () => {
             type('/agents ');
 
             expect(offered()).toEqual(['archivist', 'default', 'reviewer', 'translator']);
+        });
+
+        describe('of the models', () => {
+            const askedFor = () => mockRUNTIME.mock.calls.filter(([action]) => action === 'getLlmModels');
+            // the prompt asks for a list it was given none of, which the mocked one does not
+            const load = () => CursorPrompt.mock.calls.map(([, , fetcher]) => fetcher).filter(Boolean).pop()();
+            const answerWith = (resp) => mockRUNTIME.mockImplementation((action, args, cb) => {
+                if (action === 'getAllLlmProviders') { cb({ providers: ['ollama', 'trustedrouter', 'openrouter'] }); }
+                if (action === 'getLlmModels') { cb(resp); }
+            });
+
+            test('is asked of the provider once, and only when it is wanted', async () => {
+                answerWith({ models: ['anthropic/claude-sonnet-5.5', 'deepseek/deepseek-v4-flash'] });
+                await open('https://p.com');
+                send('/provider trustedrouter');
+                expect(askedFor()).toHaveLength(0);
+
+                type('/model ');
+                expect(offered()).toBeUndefined();
+                expect(await load()).toEqual(['anthropic/claude-sonnet-5.5', 'deepseek/deepseek-v4-flash']);
+                expect(askedFor()[0][1].provider).toBe('trustedrouter');
+
+                type('/model ');
+                expect(offered()).toEqual(['anthropic/claude-sonnet-5.5', 'deepseek/deepseek-v4-flash']);
+                expect(askedFor()).toHaveLength(1);
+                // another provider is offered its own
+                send('/provider openrouter');
+                type('/model ');
+                expect(offered()).toBeUndefined();
+            });
+
+            test('says why there are none', async () => {
+                answerWith({ error: 'trustedrouter answered 503 for its model list' });
+                await open('https://p.com');
+                send('/provider trustedrouter');
+
+                type('/model ');
+
+                expect(await load()).toEqual([]);
+                expect(notices()).toContain('answered 503');
+            });
+
+            test('is not offered for a built-in provider', async () => {
+                await open('https://p.com');
+                mockCompletions.mockClear();
+
+                type('/model ');
+
+                expect(mockCompletions).not.toHaveBeenCalled();
+            });
         });
 
         /*

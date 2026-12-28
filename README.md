@@ -632,7 +632,7 @@ URLs**.
 ## Chat with LLM
 
 Press `A` to open a chat popup and talk to an LLM about the page you are on. Ollama,
-Bedrock and any OpenAI-API-compatible service (SiliconFlow, OpenRouter, DeepSeek, Gemini, ...)
+Bedrock and any OpenAI-API-compatible service (SiliconFlow, OpenRouter, TrustedRouter, DeepSeek, Gemini, ...)
 are supported once you put your credentials in `settings.llm`. The chat can also read your
 tabs, history, bookmarks and other pages through browser tools, and every one of those calls
 is confirmed by you before it runs. `A` works in visual mode and from Regional Hints mode

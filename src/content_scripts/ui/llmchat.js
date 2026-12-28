@@ -45,6 +45,10 @@ export default function (omnibar, front) {
     let turnStart = null;
     let provider = "";
     let providers = [];
+    // the model `/model` picked for `provider`; empty is the one in the settings
+    let model = "";
+    // what each provider answered with when its models were asked for, by its name
+    const modelLists = {};
 
     const dots = [ "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" ];
     let spinnerIndex = 0;
@@ -261,8 +265,8 @@ export default function (omnibar, front) {
         if (!h4) {
             return;
         }
-        const shown = agentName.length > 24 ? `${agentName.slice(0, 24)}…` : agentName;
-        h4.textContent = shown ? `${provider} · ${shown}` : provider;
+        const cut = (name, max) => (name.length > max ? `${name.slice(0, max)}…` : name);
+        h4.textContent = [provider, cut(model, 40), cut(agentName, 24)].filter(Boolean).join(" · ");
     }
 
     function agentExcerpt(prompt) {
@@ -1257,12 +1261,39 @@ export default function (omnibar, front) {
                     // agent is set: the provider stored with it decides whether the
                     // tool turns of a restored conversation can be replayed
                     provider = p;
+                    // the other provider's name for a model means nothing to this one
+                    model = "";
                     clear();
                     renderHeader();
                 } else {
                     const msg = `Please specify a provider, which can be [ ${providers.join(", ")} ].`
                     showSystemMessage(msg, 8000);
                 }
+            },
+        },
+        /*
+         * Pick the model the current provider answers with.
+         *
+         * The conversation is KEPT, unlike `/provider`: another model of the same
+         * provider reads the tool turns in the same wire shape. The choice lasts as
+         * long as the one `/provider` makes, and `settings.llm` still names the model a
+         * chat starts with.
+         *
+         * Any id is taken, listed or not, as in the settings: a list may be out of date
+         * or missing, and the provider says so when it does not know a model.
+         */
+        "model": {
+            help: "[id] — answer with that model of the current provider, or go back to the one in the settings",
+            run: (arg) => {
+                if (toolShapeOf(provider) !== "openai") {
+                    showSystemLines([`The model of ${provider} is the one in settings.llm.${provider}. /model is for custom providers.`], 8000);
+                    return;
+                }
+                model = (arg || "").trim();
+                renderHeader();
+                showSystemLines([model
+                    ? `${provider} now answers with ${model}. What is above stays.`
+                    : `${provider} now answers with the model in settings.llm. What is above stays.`], 8000);
             },
         },
         "clearPromptHistory": {
@@ -1375,14 +1406,36 @@ export default function (omnibar, front) {
      */
     const COMPLETION_SEP = "\t";
     const nameOf = (c) => c.split(COMPLETION_SEP)[0];
-    const commandsPrompt = new CursorPrompt((c) => {
+    const newPrompt = (fetcher) => new CursorPrompt((c) => {
         const [name, help] = c.split(COMPLETION_SEP);
         return help
             ? `<div class='explained'><span>${htmlEncode(name)}</span><span>${htmlEncode(help)}</span></div>`
             : `<div>${htmlEncode(name)}</div>`;
     }, (elm) => {
         return (elm.firstElementChild || elm).innerText;
-    }, undefined, { maxItems: COMPLETION_LIMIT, keyOf: nameOf });
+    }, fetcher, { maxItems: COMPLETION_LIMIT, keyOf: nameOf });
+    const commandsPrompt = newPrompt();
+
+    /*
+     * The models of the current provider, asked for the first time `/model ` is typed
+     * for it and not before: a list is a request to that provider, and a large one.
+     *
+     * A list that cannot be read is said and offers nothing, and is asked for again the
+     * next time. The id can be typed all the same.
+     */
+    const modelsPrompt = newPrompt(() => new Promise((resolve) => {
+        const asked = provider;
+        RUNTIME('getLlmModels', { provider: asked }, (resp) => {
+            if (resp && resp.models) {
+                modelLists[asked] = resp.models;
+                // switched away while it loaded, so these are not what is being picked from
+                resolve(asked === provider ? resp.models : []);
+                return;
+            }
+            showSystemLines([`The models of ${asked} could not be listed: ${resp && resp.error || "no answer"}. An id can still be typed after /model.`], 8000);
+            resolve([]);
+        });
+    }));
 
     // candidates in a settled order: a completion is a menu to read, and insertion
     // order puts the entry the user wants wherever the code happened to define it
@@ -1936,11 +1989,20 @@ export default function (omnibar, front) {
         userInput = omnibar.input.value;
         curInputIdx = inputs.length;
         if (userInput === "/") {
+            modelsPrompt.close();
             commandsPrompt.activate(omnibar.input, commandCandidates());
         } else if (userInput[0] !== "/") {
             commandsPrompt.close();
+            modelsPrompt.close();
         } else if (userInput === "/provider ") {
             commandsPrompt.activate(omnibar.input, sorted(providers));
+        } else if (userInput === "/model " && toolShapeOf(provider) === "openai") {
+            // the menu `/model` came from is still up until its next keyup, and closing it
+            // then would take down everything opened over it
+            commandsPrompt.close();
+            // whatever it last held may be another provider's
+            modelsPrompt.data = null;
+            modelsPrompt.activate(omnibar.input, modelLists[provider]);
         } else if (userInput === "/agents ") {
             // `default` is offered among them: it is the way back, and a name that
             // completes nowhere is one the user has to know by heart
@@ -1968,6 +2030,7 @@ export default function (omnibar, front) {
         }
         omnibar.resultsDiv.className = "";
         commandsPrompt.close();
+        modelsPrompt.close();
     };
     self.onTabKey = function() {
         const fi = omnibar.resultsDiv.querySelector('li.focused');
@@ -2035,7 +2098,7 @@ export default function (omnibar, front) {
         if (messages[messages.length - 1].content !== prompt || messages[messages.length - 1].role !== "user") {
             messages.push({ "content": prompt, "role": "user"});
         }
-        if (llmRequest({ messages, provider }, onChunk)) {
+        if (llmRequest(model ? { messages, provider, model } : { messages, provider }, onChunk)) {
             persist();
             userInput = "";
             omnibar.input.value = "";
