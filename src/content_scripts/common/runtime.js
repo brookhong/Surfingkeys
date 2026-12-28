@@ -94,6 +94,9 @@ function RUNTIME(action, args, callback) {
         dispatchSKEvent("front", ['showPopup', '[runtime exception] ' + e]);
     }
 }
+// The key handler sets this before each mapping runs, but only in its own world. A Chrome
+// MV3 user's snippets run in another, so without a default their first call has no repeats.
+RUNTIME.repeats = 1;
 
 const runtime = (function() {
     const self = {
