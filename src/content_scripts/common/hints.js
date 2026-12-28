@@ -27,9 +27,45 @@ import {
     setSanitizedContent,
 } from './utils.js';
 
+/*
+ * Whether hints placed in the dialog would be seen: being drawn is not enough, since the
+ * dialog may inherit its visibility or have an ancestor that is transparent.
+ */
+function isDialogVisible(dialog) {
+    if (!isElementDrawn(dialog) || getComputedStyle(dialog).visibility !== "visible") {
+        return false;
+    }
+    for (let e = dialog; e; e = e.parentElement) {
+        const style = getComputedStyle(e);
+        if (parseFloat(style.opacity) <= 0.1 || style.contentVisibility === "hidden") {
+            return false;
+        }
+        // Ancestors do not affect the opacity of what is in the top layer. The selectors must
+        // stay in :is(), outside of it one that the browser does not know throws.
+        if (e.matches(":is(:modal, :popover-open, :fullscreen)")) {
+            break;
+        }
+    }
+    return true;
+}
+
+function getTopModal() {
+    const modals = Array.from(document.querySelectorAll("dialog:is(:modal)")).filter(isDialogVisible);
+    // Document order is not the order modals were opened in, but only the last opened one
+    // can be hit, the others being inert.
+    return modals.find((d) => {
+        const r = d.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return hit && hit.closest("dialog:is(:modal)") === d;
+    }) || modals.pop();
+}
+
 function placeHintsHost(host) {
-    let topLayerElement = document.querySelector("dialog[open]");
-    if (!topLayerElement || !isElementDrawn(topLayerElement)) {
+    // A modal dialog covers whatever is outside of it, so it goes before any other. When the
+    // first open dialog is hidden, the next one must not take its place: hints for links above
+    // or left of a dialog that is not modal are moved to its edge.
+    let topLayerElement = getTopModal() || document.querySelector("dialog[open]");
+    if (!topLayerElement || !isDialogVisible(topLayerElement)) {
         topLayerElement = document.documentElement;
     }
     topLayerElement.appendChild(host);
