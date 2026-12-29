@@ -36,6 +36,20 @@ describe('Keyboard input', () => {
     });
 
     describe('key input', () => {
+        test.each(['Escape', 'CapsLock', 'Backquote', ''])('Escape on %s exits insert mode', (code) => {
+            nvimOn.mock.calls[0][1]([['mode_change', ['insert']]]);
+            simulateKeyDown({ key: 'Escape', code });
+            expect(nvim.input).toHaveBeenCalledTimes(1);
+            expect(nvim.input).toHaveBeenCalledWith('<Esc>');
+        });
+
+        test('remapped Escape preserves modifiers and ignores the swapped Caps Lock', () => {
+            simulateKeyDown({ key: 'CapsLock', code: 'Escape' });
+            simulateKeyDown({ key: 'Escape', code: 'CapsLock', ctrlKey: true });
+            expect(nvim.input).toHaveBeenCalledTimes(1);
+            expect(nvim.input).toHaveBeenCalledWith('<C-Esc>');
+        });
+
         test('sends key value to nvim input', () => {
             simulateKeyDown({ key: 'i' });
             expect(nvim.input).toHaveBeenCalledWith('i');
