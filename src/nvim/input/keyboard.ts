@@ -122,7 +122,9 @@ const eventKeyCode = (event: KeyboardEvent, insertMode?: boolean): string | null
 
     const modifier = modifierPrefix(event, insertMode);
     const shift = shiftPrefix(event);
-    const special = specialKey(event);
+    // A remapped Escape can have a physical code such as CapsLock. Sending
+    // the unencoded key name would type the word into the current buffer.
+    const special = key === 'Escape' ? 'Esc' : specialKey(event);
 
     const keyCode = deadKey || special || key;
 
