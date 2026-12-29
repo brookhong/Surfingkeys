@@ -14,7 +14,8 @@ import type {
 export type Screen = {
     uiAttach: () => void;
     uiDetach: () => void;
-    screenCoords: (width: number, height: number) => [number, number];
+    screenCoords: (x: number, y: number) => [number, number];
+    cellCount: (width: number, height: number) => [number, number];
     getCursorElement: () => HTMLDivElement;
 };
 
@@ -62,7 +63,7 @@ const screen = ({
     let blinkOnCursorBlinkInterval: NodeJS.Timeout | null;
     let blinkOffCursorBlinkInterval: NodeJS.Timeout | null;
 
-    let scale: number;
+    let scale = window.devicePixelRatio;
     let charWidth: number;
     let charHeight: number;
 
@@ -143,10 +144,20 @@ const screen = ({
 
     const getCursorElement = (): HTMLDivElement => cursorEl;
 
-    const windowPixelSize = () => ({
-        width: screenContainer.clientWidth * window.devicePixelRatio,
-        height: screenContainer.clientHeight * window.devicePixelRatio,
-    });
+    // Keep the host, border and shadow in CSS pixels. Only the two canvas
+    // backing stores and the glyph cache use physical pixels.
+    const cssPixels = (pixels: number) => `${pixels / scale}px`;
+    const sizeGrid = () => {
+        const width = Math.round(screenContainer.clientWidth * scale);
+        const height = Math.round(screenContainer.clientHeight * scale);
+        // Zoom can change the CSS size without changing the backing store.
+        gridCanvas.style.width = cssPixels(width);
+        gridCanvas.style.height = cssPixels(height);
+        if (gridCanvas.width === width && gridCanvas.height === height) return false;
+        gridCanvas.width = width;
+        gridCanvas.height = height;
+        return true;
+    };
 
     const initCursor = () => {
         cursorEl = document.createElement('div');
@@ -177,7 +188,6 @@ const screen = ({
         screenContainer.style.top = '0%';
         screenContainer.style.width = '100%';
         screenContainer.style.height = '100%';
-        screenContainer.style.transformOrigin = '0 0';
     };
 
     const initScreen = () => {
@@ -191,20 +201,18 @@ const screen = ({
         }
 
         screenEl.style.overflow = 'hidden';
+        screenEl.style.position = 'relative';
+        screenEl.style.width = '100%';
+        screenEl.style.height = '100%';
 
         // Init canvas for text and backgrounds
-        const { width, height } = windowPixelSize();
         gridCanvas = document.createElement('canvas');
-        gridCanvas.width = width;
-        gridCanvas.height = height;
+        gridCanvas.style.display = 'block';
+        sizeGrid();
         gridCtx = gridCanvas.getContext('2d', { alpha: true }) as CanvasRenderingContext2D;
 
         screenEl.appendChild(gridCanvas);
         screenContainer.appendChild(screenEl);
-
-        // Init screen for background
-        screenEl.style.width = `${windowPixelSize().width}px`;
-        screenEl.style.height = `${windowPixelSize().height}px`;
     };
 
     const scaledLetterSpacing = () => {
@@ -236,15 +244,17 @@ const screen = ({
         if (oldCharWidth !== charWidth || oldCharHeight !== charHeight) {
             cursorCanvas.width = charWidth * 3;
             cursorCanvas.height = charHeight;
-            cursorCanvas.style.left = `${-charWidth}px`;
-            cursorEl.style.width = `${charWidth}px`;
-            cursorEl.style.height = `${charHeight}px`;
 
             if (charCanvas) {
                 charCanvas.width = charWidth * 3;
                 charCanvas.height = charHeight;
             }
         }
+        cursorCanvas.style.width = cssPixels(cursorCanvas.width);
+        cursorCanvas.style.height = cssPixels(charHeight);
+        cursorCanvas.style.left = cssPixels(-charWidth);
+        cursorEl.style.width = cssPixels(charWidth);
+        cursorEl.style.height = cssPixels(charHeight);
         screenEl.removeChild(char);
     };
 
@@ -444,19 +454,19 @@ const screen = ({
         // at local x=charWidth, is the actual cursor cell -- the same offset the
         // grid uses when it blits a 3-wide glyph bitmap at (j-1)*charWidth.
         if (m.cursor_shape === 'block') {
-            cursorChar = chars[cursorPosition[0]][cursorPosition[1]].char || ' ';
+            cursorChar = chars[cursorPosition[0]]?.[cursorPosition[1]]?.char || ' ';
             cursorCtx.fillRect(charWidth, 0, charWidth, charHeight);
             const bitmap = getGlyph(cursorChar, hlId);
             cursorCtx.drawImage(bitmap, 0, 0);
         } else if (m.cursor_shape === 'vertical') {
             const curWidth = m.cell_percentage
-                ? Math.max(scale, Math.round((charWidth / 100) * m.cell_percentage))
-                : scale;
+                ? Math.max(1, Math.round((charWidth / 100) * m.cell_percentage))
+                : Math.max(1, Math.round(scale));
             cursorCtx.fillRect(charWidth, 0, curWidth, charHeight);
         } else if (m.cursor_shape === 'horizontal') {
             const curHeight = m.cell_percentage
-                ? Math.max(scale, Math.round((charHeight / 100) * m.cell_percentage))
-                : scale;
+                ? Math.max(1, Math.round((charHeight / 100) * m.cell_percentage))
+                : Math.max(1, Math.round(scale));
             cursorCtx.fillRect(charWidth, charHeight - curHeight, charWidth, curHeight);
         }
     };
@@ -465,7 +475,8 @@ const screen = ({
         if (newCursor) cursorPosition = newCursor;
         const left = cursorPosition[1] * charWidth;
         const top = cursorPosition[0] * charHeight;
-        cursorEl.style.transform = `translate(${left}px, ${top}px)`;
+        cursorEl.style.left = cssPixels(left);
+        cursorEl.style.top = cssPixels(top);
         redrawCursor();
     };
 
@@ -603,19 +614,7 @@ const screen = ({
             rows = props[0][2];
             /* eslint-enable prefer-destructuring */
 
-            if (cols * charWidth > gridCanvas.width || rows * charHeight > gridCanvas.height) {
-                // Add extra column on the right to fill it with adjacent color to have a nice right border
-                const width = cols * charWidth;
-                const height = rows * charHeight;
-
-                // Assigning width/height also clears the canvas, which is why the
-                // repaint below has to cover every row, not just the new ones.
-                gridCanvas.width = width;
-                gridCanvas.height = height;
-                invalidateAll();
-            }
-            screenEl.style.width = `${windowPixelSize().width}px`;
-            screenEl.style.height = `${windowPixelSize().height}px`;
+            if (sizeGrid()) invalidateAll();
         },
 
         default_colors_set: (props) => {
@@ -829,46 +828,66 @@ const screen = ({
         });
     };
 
-    const setScale = () => {
-        scale = window.devicePixelRatio;
-        screenContainer.style.transform = `scale(${1 / scale})`;
-        screenContainer.style.transformOrigin = '0 0';
+    let resolution: MediaQueryList;
+    let attached = false;
 
-        // Detect when you drag between retina/non-retina displays
-        window.matchMedia('screen and (min-resolution: 2dppx)').addListener(async () => {
-            setScale();
-            measureCharSize();
-            await nvim.uiTryResize(cols, rows);
-        });
+    const watchScale = () => {
+        // An exact query also fires between fractional scales below 2dppx.
+        resolution?.removeEventListener('change', throttledResize);
+        resolution = window.matchMedia(`(resolution: ${scale}dppx)`);
+        resolution.addEventListener('change', throttledResize);
     };
 
-    /**
-     * Return grid [col, row] coordinates by pixel coordinates.
-     */
-    const screenCoords = (width: number, height: number): [number, number] => {
+    // Scroll distances are independent of the grid's position in the viewport.
+    const cellCount = (width: number, height: number): [number, number] => {
         return [Math.floor((width * scale) / charWidth), Math.floor((height * scale) / charHeight)];
     };
 
+    const screenCoords = (x: number, y: number): [number, number] => {
+        const rect = gridCanvas.getBoundingClientRect();
+        return cellCount(x - rect.left, y - rect.top);
+    };
+
+    const gridSize = () => [
+        Math.floor(gridCanvas.width / charWidth),
+        Math.floor(gridCanvas.height / charHeight),
+    ];
+
     const resize = (forceRedraw = false) => {
-        const [newCols, newRows] = screenCoords(screenContainer.clientWidth, screenContainer.clientHeight);
+        if (!attached || !screenContainer.clientWidth || !screenContainer.clientHeight) return;
+        if (scale !== window.devicePixelRatio) {
+            scale = window.devicePixelRatio;
+            watchScale();
+            measureCharSize();
+            clearGlyphCache();
+            forceRedraw = true;
+        }
+        if (sizeGrid() || forceRedraw) {
+            invalidateAll();
+            schedulePaint();
+            repositionCursor(cursorPosition);
+        }
+        const [newCols, newRows] = gridSize();
+        if (!newCols || !newRows) return;
         if (newCols !== cols || newRows !== rows || forceRedraw) {
-            if (newCols === 0 || newRows === 0) {
-                // Retry 100ms later
-                setTimeout(() => {
-                    resize(forceRedraw);
-                }, 100);
-            } else {
-                cols = newCols;
-                rows = newRows;
-                nvim.uiTryResize(cols, rows);
-            }
+            cols = newCols;
+            rows = newRows;
+            nvim.uiTryResize(cols, rows);
         }
     };
 
     const throttledResize = throttle(() => resize(), 1000 / TARGET_FPS);
+    const observer = new ResizeObserver(throttledResize);
 
     const uiAttach = () => {
-        let [c, r] = screenCoords(screenContainer.clientWidth, screenContainer.clientHeight);
+        attached = true;
+        scale = window.devicePixelRatio;
+        watchScale();
+        observer.observe(screenContainer);
+        measureCharSize();
+        clearGlyphCache();
+        sizeGrid();
+        const [c, r] = gridSize();
         cols = c || cols;
         rows = r || rows;
         nvim.uiAttach(cols, rows, { ext_linegrid: true });
@@ -880,6 +899,10 @@ const screen = ({
     };
 
     const uiDetach = () => {
+        attached = false;
+        observer.disconnect();
+        resolution?.removeEventListener('change', throttledResize);
+        throttledResize.cancel();
         nvim.off('redraw', redraw);
         nvim.uiDetach();
         window.removeEventListener(
@@ -937,7 +960,6 @@ const screen = ({
 
     initScreen();
     initCursor();
-    setScale();
 
     let newSettings: Partial<Settings> = {};
     const applySetting = <K extends keyof Settings>([option, props]: [K, Settings[K]]) => {
@@ -956,6 +978,7 @@ const screen = ({
         uiAttach,
         uiDetach,
         screenCoords,
+        cellCount,
         getCursorElement,
     };
 };

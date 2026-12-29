@@ -55,14 +55,14 @@ const initMouse = ({ screen, nvim }: { screen: Screen; nvim: Nvim }): Mouse => {
 
     const mouseInput = (event: MouseEvent, action: Action) => {
         mouseCoordsChanged(event);
-        const [col, row] = screenCoords(event.clientX, event.clientY);
+        const [col, row] = mouseCoords;
         const button = buttonName(event);
         const modifier = modifierPrefix(event);
         nvim.inputMouse(button, action, modifier, GRID, row, col);
     };
 
     const calculateScroll = (event: MouseEvent) => {
-        let [scrollX, scrollY] = screenCoords(Math.abs(scrollDeltaX), Math.abs(scrollDeltaY));
+        let [scrollX, scrollY] = screen.cellCount(Math.abs(scrollDeltaX), Math.abs(scrollDeltaY));
         scrollX = Math.floor(scrollX / SCROLL_STEP_X);
         scrollY = Math.floor(scrollY / SCROLL_STEP_Y);
 
