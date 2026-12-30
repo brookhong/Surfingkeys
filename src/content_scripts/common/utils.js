@@ -926,6 +926,32 @@ function getAnnotations(mappings) {
     });
 }
 
+/**
+ * Reads the arguments that follow `searchUrl` in `addSearchAlias`, in either form it accepts:
+ * an options object `{searchLeaderKey, suggestionUrl, suggestionParser, onlyThisSiteKey,
+ * faviconUrl, skipMaps}`, or the older positional
+ * `(search_leader_key, suggestion_url, callback_to_parse_suggestion, only_this_site_key, {favicon_url, skipMaps})`.
+ * A plain object as the first of them selects the new form; the old one only ever put a key string there.
+ * Either way `options` comes back in the old shape, since that is what the omnibar reads.
+ */
+function parseSearchAliasArgs(rest) {
+    const first = rest[0];
+    if (first !== null && typeof first === 'object' && !Array.isArray(first)) {
+        return {
+            searchLeaderKey: first.searchLeaderKey,
+            suggestionUrl: first.suggestionUrl,
+            suggestionParser: first.suggestionParser,
+            onlyThisSiteKey: first.onlyThisSiteKey,
+            options: {
+                favicon_url: first.faviconUrl,
+                skipMaps: first.skipMaps,
+            },
+        };
+    }
+    const [searchLeaderKey, suggestionUrl, suggestionParser, onlyThisSiteKey, options] = rest;
+    return { searchLeaderKey, suggestionUrl, suggestionParser, onlyThisSiteKey, options };
+}
+
 function constructSearchURL(se, word) {
     if (se.indexOf("{0}") > 0) {
         return se.format(word);
@@ -1241,6 +1267,7 @@ export {
     mapInMode,
     openOmnibar,
     parseAnnotation,
+    parseSearchAliasArgs,
     refreshHints,
     reportIssue,
     rotateInput,
