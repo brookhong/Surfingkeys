@@ -199,8 +199,8 @@ const api = {
     readText: (text, options) => {
         dispatchSKEvent('api', ['readText', text, options]);
     },
-    removeSearchAlias: (alias, search_leader_key, only_this_site_key) => {
-        dispatchSKEvent('api', ['removeSearchAlias', alias, search_leader_key, only_this_site_key]);
+    removeSearchAlias: (alias, searchLeaderKey, onlyThisSiteKey) => {
+        dispatchSKEvent('api', ['removeSearchAlias', alias, searchLeaderKey, onlyThisSiteKey]);
     },
     searchSelectedWith: (se, onlyThisSite, interactive, alias) => {
         dispatchSKEvent('api', ['searchSelectedWith', se, onlyThisSite, interactive, alias]);
