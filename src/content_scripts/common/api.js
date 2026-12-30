@@ -16,6 +16,7 @@ import {
     isInUIFrame,
     mapInMode,
     parseAnnotation,
+    parseSearchAliasArgs,
     showBanner,
     showPopup,
     tabOpenLink,
@@ -302,58 +303,66 @@ function createAPI(clipboard, insert, normal, hints, visual, front, browser) {
      *
      * @param {string} alias the key to trigger this search engine, one or several chars, used as search alias, when you input the string and press `space` in omnibar, the search engine will be triggered.
      * @param {string} prompt a caption to be placed in front of the omnibar.
-     * @param {string} search_url the URL of the search engine, for example, `https://www.s.com/search.html?query=`, if there are extra parameters for the search engine, you can use it as `https://www.s.com/search.html?query={0}&type=cs` or `https://www.s.com/search.html?type=cs&query=`(since order of URL parameters usually does not matter).
-     * @param {string} [search_leader_key=s] `<search_leader_key><alias>` in normal mode will search selected text with this search engine directly without opening the omnibar, for example `sd`.
-     * @param {string} [suggestion_url=null] the URL to fetch suggestions in omnibar when this search engine is triggered.
-     * @param {function} [callback_to_parse_suggestion=null] a function to parse the response from `suggestion_url` and return a list of strings as suggestions. Receives two arguments: `response`, the first argument, is an object containing a property `text` which holds the text of the response; and `request`, the second argument, is an object containing the properties `query` which is the text of the query and `url` which is the formatted URL for the request.
-     * @param {string} [only_this_site_key=o] `<search_leader_key><only_this_site_key><alias>` in normal mode will search selected text within current site with this search engine directly without opening the omnibar, for example `sod`.
-     * @param {object} [options=null] `favicon_url` URL for favicon for this search engine, `skipMaps` if `true` disable creating key mappings for this search engine
+     * @param {string} searchUrl the URL of the search engine, for example, `https://www.s.com/search.html?query=`, if there are extra parameters for the search engine, you can use it as `https://www.s.com/search.html?query={0}&type=cs` or `https://www.s.com/search.html?type=cs&query=`(since order of URL parameters usually does not matter).
+     * @param {object} [options] the rest of the settings, all optional:
+     * @param {string} [options.searchLeaderKey=s] `<searchLeaderKey><alias>` in normal mode will search selected text with this search engine directly without opening the omnibar, for example `sd`.
+     * @param {string} [options.suggestionUrl=null] the URL to fetch suggestions in omnibar when this search engine is triggered.
+     * @param {function} [options.suggestionParser=null] a function to parse the response from `suggestionUrl` and return a list of strings as suggestions. Receives two arguments: `response`, the first argument, is an object containing a property `text` which holds the text of the response; and `request`, the second argument, is an object containing the properties `query` which is the text of the query and `url` which is the formatted URL for the request.
+     * @param {string} [options.onlyThisSiteKey=o] `<searchLeaderKey><onlyThisSiteKey><alias>` in normal mode will search selected text within current site with this search engine directly without opening the omnibar, for example `sod`.
+     * @param {string} [options.faviconUrl=null] URL for favicon for this search engine.
+     * @param {boolean} [options.skipMaps=false] if `true`, do not create key mappings for this search engine.
+     *
+     * The older positional form `addSearchAlias(alias, prompt, search_url, search_leader_key, suggestion_url, callback_to_parse_suggestion, only_this_site_key, {favicon_url, skipMaps})` is still accepted: it is used whenever the 4th argument is not an object.
      *
      * @example
-     * addSearchAlias('d', 'duckduckgo', 'https://duckduckgo.com/?q=', 's', 'https://duckduckgo.com/ac/?q=', function(response) {
-     *     var res = JSON.parse(response.text);
-     *     return res.map(function(r){
-     *         return r.phrase;
-     *     });
+     * addSearchAlias('d', 'duckduckgo', 'https://duckduckgo.com/?q=', {
+     *     suggestionUrl: 'https://duckduckgo.com/ac/?q=',
+     *     suggestionParser: function(response) {
+     *         var res = JSON.parse(response.text);
+     *         return res.map(function(r){
+     *             return r.phrase;
+     *         });
+     *     }
      * });
      */
-    function addSearchAlias(alias, prompt, search_url, search_leader_key, suggestion_url, callback_to_parse_suggestion, only_this_site_key, options) {
+    function addSearchAlias(alias, prompt, searchUrl, ...rest) {
+        const { searchLeaderKey, suggestionUrl, suggestionParser, onlyThisSiteKey, options } = parseSearchAliasArgs(rest);
         if (!/^[\u0000-\u007f]*$/.test(alias)) {
             throw `Invalid alias ${alias}, which must be ASCII characters.`;
         }
         if (!isInUIFrame() && front.addSearchAlias) {
-            front.addSearchAlias(alias, prompt, search_url, suggestion_url, callback_to_parse_suggestion, options);
+            front.addSearchAlias(alias, prompt, searchUrl, suggestionUrl, suggestionParser, options);
         }
         const skipMaps = options?.skipMaps ?? false
         if (skipMaps) {
           return
         }
         function ssw() {
-            searchSelectedWith(search_url);
+            searchSelectedWith(searchUrl);
         }
-        mapkey((search_leader_key || 's') + alias, ['#6Search selected with {0}', prompt], ssw);
+        mapkey((searchLeaderKey || 's') + alias, ['#6Search selected with {0}', prompt], ssw);
         mapkey('o' + alias, ['#8Open Omnibar for {0} Search', prompt], () => {
             front.openOmnibar({type: "SearchEngine", extra: alias});
         });
-        vmapkey((search_leader_key || 's') + alias, '', ssw);
+        vmapkey((searchLeaderKey || 's') + alias, '', ssw);
         function ssw2() {
-            searchSelectedWith(search_url, true);
+            searchSelectedWith(searchUrl, true);
         }
-        mapkey((search_leader_key || 's') + (only_this_site_key || 'o') + alias, '', ssw2);
-        vmapkey((search_leader_key || 's') + (only_this_site_key || 'o') + alias, '', ssw2);
+        mapkey((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + alias, '', ssw2);
+        vmapkey((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + alias, '', ssw2);
 
         var capitalAlias = alias.toUpperCase();
         if (capitalAlias !== alias) {
             function ssw4() {
-                searchSelectedWith(search_url, false, true, alias);
+                searchSelectedWith(searchUrl, false, true, alias);
             }
-            mapkey((search_leader_key || 's') + capitalAlias, '', ssw4);
-            vmapkey((search_leader_key || 's') + capitalAlias, '', ssw4);
+            mapkey((searchLeaderKey || 's') + capitalAlias, '', ssw4);
+            vmapkey((searchLeaderKey || 's') + capitalAlias, '', ssw4);
             function ssw5() {
-                searchSelectedWith(search_url, true, true, alias);
+                searchSelectedWith(searchUrl, true, true, alias);
             }
-            mapkey((search_leader_key || 's') + (only_this_site_key || 'o') + capitalAlias, '', ssw5);
-            vmapkey((search_leader_key || 's') + (only_this_site_key || 'o') + capitalAlias, '', ssw5);
+            mapkey((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + capitalAlias, '', ssw5);
+            vmapkey((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + capitalAlias, '', ssw5);
         }
     }
 
@@ -361,27 +370,27 @@ function createAPI(clipboard, insert, normal, hints, visual, front, browser) {
      * Remove a search engine alias from Omnibar.
      *
      * @param {string} alias the alias of the search engine to be removed.
-     * @param {string} [search_leader_key=s] `<search_leader_key><alias>` in normal mode will search selected text with this search engine directly without opening the omnibar, for example `sd`.
-     * @param {string} [only_this_site_key=o] `<search_leader_key><only_this_site_key><alias>` in normal mode will search selected text within current site with this search engine directly without opening the omnibar, for example `sod`.
+     * @param {string} [searchLeaderKey=s] `<searchLeaderKey><alias>` in normal mode will search selected text with this search engine directly without opening the omnibar, for example `sd`.
+     * @param {string} [onlyThisSiteKey=o] `<searchLeaderKey><onlyThisSiteKey><alias>` in normal mode will search selected text within current site with this search engine directly without opening the omnibar, for example `sod`.
      *
      * @example
      * removeSearchAlias('d');
      */
-    function removeSearchAlias(alias, search_leader_key, only_this_site_key) {
+    function removeSearchAlias(alias, searchLeaderKey, onlyThisSiteKey) {
         if (!isInUIFrame()) {
             front.removeSearchAlias(alias);
         }
-        unmap((search_leader_key || 's') + alias);
+        unmap((searchLeaderKey || 's') + alias);
         unmap('o' + alias);
-        vunmap((search_leader_key || 's') + alias);
-        unmap((search_leader_key || 's') + (only_this_site_key || 'o') + alias);
-        vunmap((search_leader_key || 's') + (only_this_site_key || 'o') + alias);
+        vunmap((searchLeaderKey || 's') + alias);
+        unmap((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + alias);
+        vunmap((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + alias);
         var capitalAlias = alias.toUpperCase();
         if (capitalAlias !== alias) {
-            unmap((search_leader_key || 's') + capitalAlias);
-            vunmap((search_leader_key || 's') + capitalAlias);
-            unmap((search_leader_key || 's') + (only_this_site_key || 'o') + capitalAlias);
-            vunmap((search_leader_key || 's') + (only_this_site_key || 'o') + capitalAlias);
+            unmap((searchLeaderKey || 's') + capitalAlias);
+            vunmap((searchLeaderKey || 's') + capitalAlias);
+            unmap((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + capitalAlias);
+            vunmap((searchLeaderKey || 's') + (onlyThisSiteKey || 'o') + capitalAlias);
         }
     }
 

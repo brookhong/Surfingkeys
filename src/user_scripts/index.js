@@ -8,6 +8,7 @@ import {
     httpRequest,
     initSKFunctionListener,
     isElementPartiallyInViewport,
+    parseSearchAliasArgs,
     showBanner,
     showPopup,
     tabOpenLink,
@@ -143,12 +144,13 @@ const userChannel = {
     },
 };
 
-function addSearchAlias(alias, prompt, search_url, search_leader_key, suggestion_url, callback_to_parse_suggestion, only_this_site_key, options) {
+function addSearchAlias(alias, prompt, searchUrl, ...rest) {
+    const { searchLeaderKey, suggestionUrl, suggestionParser, onlyThisSiteKey, options } = parseSearchAliasArgs(rest);
     if (!/^[\u0000-\u007f]*$/.test(alias)) {
         throw `Invalid alias ${alias}, which must be ASCII characters.`;
     }
-    functionsToListSuggestions[suggestion_url] = callback_to_parse_suggestion;
-    dispatchSKEvent('api', ['addSearchAlias', alias, prompt, search_url, search_leader_key, suggestion_url, "user", only_this_site_key, options]);
+    functionsToListSuggestions[suggestionUrl] = suggestionParser;
+    dispatchSKEvent('api', ['addSearchAlias', alias, prompt, searchUrl, searchLeaderKey, suggestionUrl, "user", onlyThisSiteKey, options]);
 }
 
 function createCssSelectorForElements(cssSelector, elements) {
@@ -197,8 +199,8 @@ const api = {
     readText: (text, options) => {
         dispatchSKEvent('api', ['readText', text, options]);
     },
-    removeSearchAlias: (alias, search_leader_key, only_this_site_key) => {
-        dispatchSKEvent('api', ['removeSearchAlias', alias, search_leader_key, only_this_site_key]);
+    removeSearchAlias: (alias, searchLeaderKey, onlyThisSiteKey) => {
+        dispatchSKEvent('api', ['removeSearchAlias', alias, searchLeaderKey, onlyThisSiteKey]);
     },
     searchSelectedWith: (se, onlyThisSite, interactive, alias) => {
         dispatchSKEvent('api', ['searchSelectedWith', se, onlyThisSite, interactive, alias]);
