@@ -106,6 +106,8 @@ function createUiHost(browser, onload, toTopContent) {
             action: 'initFrontend',
             ack: true,
             winSize: [window.innerWidth, window.innerHeight],
+            // what the frontend must declare to stay transparent over this page
+            colorScheme: document.querySelector('meta[name="color-scheme"]')?.content,
             origin: getDocumentOrigin()
         }}, frontEndURL);
 

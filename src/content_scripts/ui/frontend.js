@@ -792,6 +792,20 @@ const Front = (function() {
     _actions['initFrontend'] = function(message) {
         self.topOrigin = message.origin;
         self.topSize = message.winSize;
+        // This document must declare the page's color-scheme: where the two differ,
+        // the browser paints this frame opaque, and at full height (hints, omnibar)
+        // it blanks out the whole page (#2487).
+        let meta = document.querySelector('meta[name="color-scheme"]');
+        if (message.colorScheme) {
+            if (!meta) {
+                meta = document.createElement("meta");
+                meta.name = "color-scheme";
+                document.head.appendChild(meta);
+            }
+            meta.content = message.colorScheme;
+        } else if (meta) {
+            meta.remove();
+        }
         return new Date().getTime();
     };
     _actions['destroyFrontend'] = function(message) {
