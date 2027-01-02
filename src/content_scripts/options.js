@@ -247,7 +247,7 @@ export default function(
     var sample = document.getElementById("sample").innerHTML;
     function renderSettings(rs) {
         if (rs.isMV3) {
-            document.getElementById("advancedTip").innerText = "First turn on 'Developer mode' in chrome://extensions/, then turn on 'Allow User Scripts' in Surfingkeys extension details, then toggle the 'Advanced mode' flag here.";
+            document.getElementById("advancedTip").innerText = "First open chrome://extensions/, then turn on 'Allow User Scripts' in Surfingkeys extension details, then toggle the 'Advanced mode' flag here.";
             advancedToggler.disabled = !rs.isUserScriptsAvailable;
             showAdvanced(rs.isUserScriptsAvailable && rs.showAdvanced);
         } else {
